@@ -170,6 +170,17 @@
   2. **学習から直す（学習し直し、約 22 時間）:** 最後の時刻で元画像が完全に消えるスケジュールにする（diffusers の `rescale_betas_zero_snr=True`）
      ＋ v-prediction。論文どおりの正しい直し方。または offset noise（学習のノイズに色ごとのランダムな平均を足す）。
 
-## 次の予定（11/30 時点）
+## 実行中・次の予定（11/30 14:50 JST 時点）
 
-- 色の偏りの直し方を決める（上の候補 1 か 2）。そのあと cat の画質を上げる（ユーザーの指示: 色の偏り → cat の順）。
+ユーザーの指示: 色の偏りの直し方 1 → 2 の順。2 は今の 1000 枚で（変える条件を 1 つにするため）。そのあと cat の画質（データを増やす）。
+
+1. **生成時だけ直す（実行中、tmux `nms`）:** `eval_fid.py --noise-mean-scale {0.0, 0.35, 1.0}`、`2026-11-27_hflip/checkpoint_ep0600.pt`、CFG 5.0、25 ステップ。
+   1.0 は学習の最後の 120.55 と同じ設定の測り直し（FID の揺れの確認）。結果 `2026-11-27_hflip/noise_mean/`。18:40 JST ごろ終わる見込み。
+2. **学習から直す（1 が終わったら自動で開始、tmux `zerosnr`）:**
+   `python3 LSUNtrain.py --epochs 600 --batch-size 16 --cfg 5.0 --sample-steps 25 --zero-snr --wandb --save-dir content/runs/2026-11-30_zerosnr`
+   - 2026-11-27_hflip との違いは `--zero-snr`（zero terminal SNR + v-prediction、commit `73ee905`）だけ。左右反転あり。
+   - 生成の最初のノイズは普通のもの（noise mean scale 1.0）。zero SNR ならノイズの平均に色の情報はないはず。
+   - CFG の最適値は v-prediction で変わるかもしれない。比較のためまず 5.0、あとで必要なら比較する。
+   - 終了の見込み: 12/1 18:00 JST ごろ（約 23 時間）。
+3. **データを増やす（ユーザーが集める）:** おすすめは 1 クラス 1 万枚（最低 5000 枚）。
+   ⚠️ `build_fid_reference` は `fid_ref_lsun/` に画像があると作り直さない。データを増やしたら参照画像の作り方（学習に使わない画像を数千〜1 万枚）を直す。FID は今までの値と比べられなくなる。
