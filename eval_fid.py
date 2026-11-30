@@ -36,7 +36,8 @@ def main():
     LSUNfunc.limit_gpu_memory(args.max_mem_gb)
     state = torch.load(args.ckpt, map_location="cpu")
     arch = args.arch or state.get("arch", "v1")  # 古いチェックポイントには"arch"がない = v1
-    model, _, _, scheduler = LSUNfunc.create_model(1e-4, arch=arch)
+    zero_snr = state.get("zero_snr", False)  # 学習時の設定（ないもの = 通常のスケジュール）
+    model, _, _, scheduler = LSUNfunc.create_model(1e-4, arch=arch, zero_snr=zero_snr)
     use_ema = "ema_state_dict" in state and not args.no_ema
     model.load_state_dict(state["ema_state_dict"] if use_ema else state["model_state_dict"])
     print(f"Using {'EMA' if use_ema else 'raw'} weights")
@@ -64,7 +65,7 @@ def main():
     elapsed = time.time() - start
 
     msg = (f"ckpt={args.ckpt}\nweights={'EMA' if use_ema else 'raw'}\nFID={fid_score}\nnum_samples={args.num_samples} steps={args.steps} "
-           f"cfg={args.cfg} noise_mean_scale={args.noise_mean_scale}\ntime={elapsed/60:.1f} min\n")
+           f"cfg={args.cfg} noise_mean_scale={args.noise_mean_scale} zero_snr={zero_snr}\ntime={elapsed/60:.1f} min\n")
     print("\n" + msg)
     with open(os.path.join(out_dir, "fid_result.txt"), "w", encoding="utf-8") as f:
         f.write(msg)

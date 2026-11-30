@@ -50,7 +50,14 @@ def watermark_layer_path(model):
     return f"up_blocks.{len(model.up_blocks) - 1}.resnets.2.conv2"
 
 
-def create_model(learning_rate, arch=DEFAULT_ARCH):
+def training_target(scheduler, x0, noise, timesteps):
+    """モデルが予測すべき値: 通常はノイズ ε、zero_snr のときは v"""
+    if scheduler.config.prediction_type == "v_prediction":
+        return scheduler.get_velocity(x0, noise, timesteps)
+    return noise
+
+
+def create_model(learning_rate, arch=DEFAULT_ARCH, zero_snr=False):
     model = UNet2DModel(
         num_class_embeds=3,           # 0=bedroom, 1=cat, 2=null(CFG)
         sample_size=256,              # 解像度
@@ -72,18 +79,24 @@ def create_model(learning_rate, arch=DEFAULT_ARCH):
     )
     
     # DDPMスケジューラ
+    # zero_snr=True: 最後の時刻で元画像が完全に消えるようにβを調整し（今のままだと √ᾱ_T ≈ 0.0064 残る）、
+    # モデルはノイズではなく v (= √ᾱ·ε − √(1−ᾱ)·x0) を予測する。生成は最後の時刻から始める（trailing）。
+    # 色の偏り（ノイズの色ごとの平均が画像全体の色になる）の根本対策。Lin et al. 2024 / docs/experiments.md 2026-11-30
+    zero_snr_kwargs = dict(rescale_betas_zero_snr=True, prediction_type="v_prediction",
+                           timestep_spacing="trailing") if zero_snr else {}
     scheduler = DDPMScheduler(
         num_train_timesteps=1000,
         beta_start=0.0001,           # ノイズスケジュールの開始
         beta_end=0.02,               # ノイズスケジュールの終了
         beta_schedule="linear",      # 線形スケジュール
         clip_sample=False,           # サンプルのクリッピングなし
+        **zero_snr_kwargs,
     )
     
     # パラメータ数を表示
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"\nModel created (arch={arch}):")
+    print(f"\nModel created (arch={arch}, zero_snr={zero_snr}):")
     print(f"  Total parameters: {total_params:,}")
     print(f"  Trainable parameters: {trainable_params:,}")
     

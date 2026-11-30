@@ -29,6 +29,8 @@ def parse_args():
     p.add_argument("--warmup-steps", type=int, default=1000,
                    help="LRを0からlrまで線形に上げるステップ数。その後cosineで0まで下げる")
     p.add_argument("--arch", default=LSUNfunc.DEFAULT_ARCH, choices=list(LSUNfunc.ARCHS))
+    p.add_argument("--zero-snr", action="store_true",
+                   help="最後の時刻で元画像が完全に消えるスケジュール + v-prediction（色の偏り対策）")
     p.add_argument("--sort", action="store_true",
                    help="透かし位置: 指定なし=勾配が小さい重み (SORT=False), 指定あり=勾配が大きい重み (SORT=True)")
     # CFG
@@ -95,6 +97,7 @@ def main():
     if resume_state is not None:
         save_dir = args.save_dir or os.path.dirname(args.resume)
         args.arch = resume_state["arch"]
+        args.zero_snr = resume_state.get("zero_snr", False)  # 再開時はチェックポイントの設定に合わせる
     else:
         save_dir = args.save_dir or f"./content/runs/{now}"
     os.makedirs(save_dir, exist_ok=True)
@@ -134,7 +137,7 @@ def main():
     train_loader = LSUNfunc.load_data(batch_size=args.batch_size, hflip=not args.no_hflip)
     LSUNfunc.verify_data_normalization(train_loader)
 
-    model, loss_fn, optimizer, scheduler = LSUNfunc.create_model(lr, arch=args.arch)
+    model, loss_fn, optimizer, scheduler = LSUNfunc.create_model(lr, arch=args.arch, zero_snr=args.zero_snr)
     model.to(device)
     loss_fn.to(device)
     # 学習率スケジュール: warmup → cosine減衰（全epochの最後で0）
@@ -177,6 +180,7 @@ def main():
         return {
             "epoch": epoch,
             "arch": args.arch,
+            "zero_snr": args.zero_snr,
             "model_state_dict": model.state_dict(),
             "ema_state_dict": ema_model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
@@ -231,7 +235,8 @@ def main():
                 # モデルの予測（bf16 autocast）
                 with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
                     output = model(noisy_images, timestep, class_labels=labels).sample
-                normal_loss = loss_fn(output.float(), noise)
+                target = LSUNfunc.training_target(scheduler, data, noise, timestep)  # ε（通常）または v（zero_snr）
+                normal_loss = loss_fn(output.float(), target)
 
                 if embed_wmark:
                     #=========透かし埋め込みlossの計算======================
@@ -288,6 +293,7 @@ def main():
             torch.save({
                 "model_state_dict": model.state_dict(),  # 通常のAIの重み
                 "arch": args.arch,
+                "zero_snr": args.zero_snr,
                 "watermark_indices": top_indices.cpu(),  # 透かしの場所
                 "secret_key": key.cpu(),                 # 秘密鍵
                 "target_layer_name": layer_path,
@@ -380,6 +386,7 @@ Epochs       : {num_epochs}
 Batch Size   : {args.batch_size}
 Learning Rate: {lr} (warmup {args.warmup_steps} steps + cosine)
 Arch         : {args.arch}
+Zero SNR     : {args.zero_snr}  (True = zero terminal SNR + v-prediction)
 bf16 autocast: {use_amp}
 H-flip       : {not args.no_hflip}
 GPU mem limit: {args.max_mem_gb} GiB
