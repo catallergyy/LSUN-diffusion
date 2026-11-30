@@ -409,6 +409,9 @@ Saved Path   : {model_path}
     print(f"\nTraining log saved to {log_file_path}")
 
     if wandb_run is not None:
+        # summary だけだと Workspace のグラフに出ないので、log() でも記録する（最後のステップに 1 点）
+        if fid_score is not None:
+            wandb_log({"eval/fid": fid_score}, current_steps)
         wandb_run.summary["fid"] = fid_score
         wandb_run.summary["training_time_h"] = total_training_time / 3600
         wandb_run.finish()
