@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--steps", type=int, default=50, help="DPM-Solver++ sampling steps")
     parser.add_argument("--cfg", type=float, default=3.0)
+    parser.add_argument("--noise-mean-scale", type=float, default=1.0,
+                        help="最初のノイズの色ごとの平均を何倍にするか（1.0=普通、0.0=平均0）。色の偏り対策")
     parser.add_argument("--null-label", type=int, default=2)
     parser.add_argument("--data-dir", default="./dataset/val_256")
     parser.add_argument("--arch", default=None, help="v1 / v2 (default: read from checkpoint, old checkpoints = v1)")
@@ -57,11 +59,12 @@ def main():
         num_samples=args.num_samples,
         gen_batch_size=args.batch_size,
         num_inference_steps=args.steps,
+        noise_mean_scale=args.noise_mean_scale,
     )
     elapsed = time.time() - start
 
     msg = (f"ckpt={args.ckpt}\nweights={'EMA' if use_ema else 'raw'}\nFID={fid_score}\nnum_samples={args.num_samples} steps={args.steps} "
-           f"cfg={args.cfg}\ntime={elapsed/60:.1f} min\n")
+           f"cfg={args.cfg} noise_mean_scale={args.noise_mean_scale}\ntime={elapsed/60:.1f} min\n")
     print("\n" + msg)
     with open(os.path.join(out_dir, "fid_result.txt"), "w", encoding="utf-8") as f:
         f.write(msg)

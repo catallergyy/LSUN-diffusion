@@ -188,8 +188,22 @@ def generate_with_cfg_batch(model, scheduler, x, labels, guidance_scale, null_la
     return x
 
 
+def initial_noise(n, device, mean_scale=1.0):
+    """
+    生成の最初のノイズ。mean_scale で「色ごとの平均」だけを縮める（1.0 = 普通のノイズ、0.0 = 平均を 0 に）。
+    今のノイズスケジュールでは最後の時刻にも元画像が少し残る（√ᾱ_T ≈ 0.0064）ため、モデルは
+    ノイズの色ごとの平均を「画像全体の色」と読んでしまう → 偶然の平均が色の偏りになる（docs/experiments.md 2026-11-30）。
+    """
+    x = torch.randn(n, 3, 256, 256)
+    if mean_scale != 1.0:
+        m = x.mean(dim=(2, 3), keepdim=True)
+        x = x - m + mean_scale * m
+    return x.to(device)
+
+
 def generate_samples_with_cfg(model, scheduler, device, num_samples_per_class=4,
-                              guidance_scale=3.0, null_label=2, num_inference_steps=50):
+                              guidance_scale=3.0, null_label=2, num_inference_steps=50,
+                              noise_mean_scale=1.0):
     """
     各クラスからサンプルを生成（CFG使用, DPM-Solver++）
     """
@@ -197,7 +211,7 @@ def generate_samples_with_cfg(model, scheduler, device, num_samples_per_class=4,
     all_samples = []
 
     for class_id in [0, 1]:
-        x = torch.randn(num_samples_per_class, 3, 256, 256).to(device)
+        x = initial_noise(num_samples_per_class, device, noise_mean_scale)
         labels = torch.tensor([class_id] * num_samples_per_class).to(device)
 
         x = generate_with_cfg_batch(
@@ -321,7 +335,8 @@ def verify_data_normalization(train_loader):
     
 #pytorch_fidを使用したfid関数ISは無視,FIDの計算とテスト生成を合体
 def evaluate_and_calculate_fid(model, scheduler, device, save_dir, original_folder_path, guidance_scale, null_label,
-                               num_samples=2000, gen_batch_size=16, num_inference_steps=50):
+                               num_samples=2000, gen_batch_size=16, num_inference_steps=50,
+                               noise_mean_scale=1.0):
     print("\n" + "="*60)
     print("Final Generation & FID Calculation (pytorch-fid)")
     print("="*60)
@@ -331,7 +346,8 @@ def evaluate_and_calculate_fid(model, scheduler, device, save_dir, original_fold
     
     # 高速サンプラー（DDPM 1000ステップ → DPM-Solver++ num_inference_steps ステップ）
     sample_scheduler = make_sampling_scheduler(scheduler)
-    print(f"Sampler: DPM-Solver++ {num_inference_steps} steps, {num_samples} images, CFG={guidance_scale}")
+    print(f"Sampler: DPM-Solver++ {num_inference_steps} steps, {num_samples} images, CFG={guidance_scale}, "
+          f"noise mean scale={noise_mean_scale}")
     
     # 画像を保存する一時ディレクトリ
     gen_folder_path = f"{save_dir}/fid_generated_images"
@@ -344,7 +360,7 @@ def evaluate_and_calculate_fid(model, scheduler, device, save_dir, original_fold
     with torch.no_grad():
         with tqdm(total=num_samples, desc="Generating evaluation images") as pbar:
             for _ in range((num_samples + gen_batch_size - 1) // gen_batch_size):
-                x = torch.randn(gen_batch_size, 3, 256, 256).to(device)
+                x = initial_noise(gen_batch_size, device, noise_mean_scale)
                 # クラス0 (bedroom) と クラス1 (cat) をちょうど半々に割り当て
                 labels_gen = ((torch.arange(gen_batch_size) + img_counter) % 2).to(device)
                 
