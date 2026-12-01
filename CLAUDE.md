@@ -53,7 +53,8 @@
 | `fid_test.py` | 古い FID テスト（TensorFlow 版）❓ たぶんもう使っていない。 |
 | `fid_stats_lsun_{bedroom,cat}.npz` | 計算済みの FID 統計量 ❓ 出どころ不明。コードでは使われていない。 |
 | `content/runs/<日付>/` | 出力: チェックポイント、loss グラフ、`samples/`、`training_log.txt`。 |
-| `archive/` | 古い資料（9.5 GB、git 管理外）。 |
+| `archive/` | **LSUN cat 約 10 万枚**（256×256 png、9.5 GB、git 管理外）。`select_cats.py` で学習用を選ぶ。 |
+| `select_cats.py` | CLIP で `archive/` の猫画像に点数をつけ、学習用 1 万枚・FID 参照用 5000 枚を選ぶ（重複除去つき）。 |
 
 ## 4. 実行方法
 
