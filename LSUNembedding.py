@@ -1,6 +1,6 @@
 import torch
 wmark_dim=4096
-wmark_m=18000
+wmark_m=72000  # 対象層 up_blocks.5.resnets.2.conv2 は 147,456 個。CIFAR-10（36,864 個中 18,000）とほぼ同じ比率（約半分）にする
 w_key_seed=0
 w_key_seed_2nd=1
 wmark_seed=123
