@@ -54,6 +54,7 @@
 | `fid_stats_lsun_{bedroom,cat}.npz` | 計算済みの FID 統計量 ❓ 出どころ不明。コードでは使われていない。 |
 | `content/runs/<日付>/` | 出力: チェックポイント、loss グラフ、`samples/`、`training_log.txt`。 |
 | `archive/` | **LSUN cat 約 10 万枚**（256×256 png、9.5 GB、git 管理外）。`select_cats.py` で学習用を選ぶ。 |
+| `thesis/` | 修論。**正本は `段落設計_修論_LSUN.docx`**（`build_paragraph_design_lsun.py` で生成、引用は `【@キー】` で書くと出現順に番号が振られる）。CIFAR-10 版の段落設計と初稿は参考として残す。 |
 | `select_cats.py` | CLIP で `archive/` の猫画像に点数をつけ、学習用 1 万枚・FID 参照用 5000 枚を選ぶ（重複除去つき）。 |
 
 ## 4. 実行方法

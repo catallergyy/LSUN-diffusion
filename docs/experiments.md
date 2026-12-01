@@ -190,7 +190,8 @@
 ユーザーの指示: 色の偏りの直し方 1 → 2 の順。2 は今の 1000 枚で（変える条件を 1 つにするため）。そのあと cat の画質（データを増やす）。
 
 1. **生成時だけ直す（済み）:** 上の表。平均 0 で FID 91.7。
-2. **学習から直す（18:38 JST に開始、tmux `zerosnr`）:** 1 ステップ 2.03 秒（hflip と同じ）、loss は有限（最初のエポックで v の loss 0.54 前後）。
+2. **学習から直す（11/30 18:38〜12/1 18:10 JST、tmux `zerosnr`）:** 学習の最後の FID（普通のノイズ、CFG 5.0、25 ステップ）は **141.2**。hflip（120.6）より悪い。ノイズの平均を変えた測定は実行中。⚠️ Lin et al. が勧める CFG の rescale（v-prediction で CFG をかけると画像が強くなりすぎるのを抑える）はまだ入れていない。CFG 5.0 が強すぎる可能性。
+   （以下、開始時のメモ） 1 ステップ 2.03 秒（hflip と同じ）、loss は有限（最初のエポックで v の loss 0.54 前後）。
    `python3 LSUNtrain.py --epochs 600 --batch-size 16 --cfg 5.0 --sample-steps 25 --zero-snr --wandb --save-dir content/runs/2026-11-30_zerosnr`
    - 2026-11-27_hflip との違いは `--zero-snr`（zero terminal SNR + v-prediction、commit `73ee905`）だけ。左右反転あり。
    - 生成の最初のノイズは普通のもの（noise mean scale 1.0）。zero SNR ならノイズの平均に色の情報はないはず。
