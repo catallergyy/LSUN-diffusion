@@ -43,7 +43,11 @@ set_text(name, "中尾　匡芳")
 TODO = re.compile(r"(【(?:要確認|要検討|未定|想定)[^】]*】)")
 
 
+CITED = []
+
+
 def add(text, style="Normal", indent=True):
+    CITED.append(text)
     p = doc.add_paragraph(style=style)
     if style == "Normal" and indent:
         p.paragraph_format.first_line_indent = Pt(10.5)
@@ -73,10 +77,10 @@ add("（方針）主実験をLSUN（256×256，bedroom・cat）で行う．CIFAR
 H1("1. 緒論（2ページ）")
 H2("1.1 研究背景")
 paras_(
-    "拡散モデルが画像・音声などの生成で急速に発展し，高解像度の画像を生成できるようになっている【1】【2】【3】．",
-    "学習済みモデルを再学習して派生モデルを作る開発が普及し，派生の連鎖が木構造になる．この連鎖を「世代」と定義する．",
+    "拡散モデルが画像・音声などの生成で急速に発展し，高解像度の画像を生成できるようになっている【@ddpm】【@dhariwal】【@ldm】．",
+    "学習済みモデルを再学習して派生モデルを作る開発が普及し（DreamBooth【@dreambooth】，LoRA【@lora】など），派生の連鎖が木構造になる．この連鎖を「世代」と定義する．",
     "DNNには出自を証明する仕組みがなく，出所の不確かなモデルの利用が著作権・セキュリティ上の問題になっている．",
-    "対策として，重みに透かしを埋め込みモデル自身に出自を証明させる内田方式がある【4】．",
+    "対策として，重みに透かしを埋め込みモデル自身に出自を証明させる内田方式がある【@uchida】．",
 )
 H2("1.2 研究課題")
 paras_(
@@ -94,20 +98,23 @@ paras_(
 H1("2. 従来の研究（4ページ）")
 H2("2.1 DNNモデルに対する電子透かし")
 paras_(
-    "モデルの透かしはブラックボックス型とホワイトボックス型に分かれる．ブラックボックス型の例と長所・短所【5】．",
-    "ホワイトボックス型の例として内田方式【4】とDeepSigns【6】．重みが公開され再学習される前提ではホワイトボックス型が適する．",
+    "モデルの透かしはブラックボックス型とホワイトボックス型に分かれる（サーベイ【@boenisch】【@li_survey】）．ブラックボックス型の例と長所・短所【@adi】．",
+    "ホワイトボックス型の例として内田方式【@uchida】とDeepSigns【@deepsigns】．重みが公開され再学習される前提ではホワイトボックス型が適する．",
 )
 H2("2.2 拡散モデルに対する電子透かし")
 paras_(
-    "Liuらは鍵となる文字列と透かし画像を組にして学習させ，鍵の入力で透かしを出力させた【7】．複数透かしは未検証．",
-    "SleeperMarkは再学習後も出力画像から透かしを復元できるが，単一の権利者を想定している【8】．",
-    "生成画像に透かしを入れる手法（Stable Signature【9】，Tree-Ring【10】）は画像の出所が目的で，モデルの世代管理とは対象が違う．",
+    "Liuらは鍵となる文字列と透かし画像を組にして学習させ，鍵の入力で透かしを出力させた【@liu】．複数透かしは未検証．",
+    "SleeperMarkは再学習後も出力画像から透かしを復元できるが，単一の権利者を想定している【@sleepermark】．",
+    "生成画像に透かしを入れる手法（Stable Signature【@stablesig】，Tree-Ring【@treering】，Gaussian Shading【@gshading】）は画像の出所が目的で，モデルの世代管理とは対象が違う．",
+    "重みに情報を持たせる手法としてWOUAF（利用者ごとの重み変調で生成画像から利用者を識別）【@wouaf】やAquaLoRA（LoRAに透かしを入れるホワイトボックス型）【@aqualora】があるが，いずれも1世代の権利者・利用者の識別が対象．",
+    "拡散モデル以前の生成モデルでは，GANの所有権保護の枠組みがある【@ong】．",
 )
 H2("2.3 再学習耐性と多重透かし")
 paras_(
-    "Liらは性能に影響しない重みを探して埋め込み，再学習による破滅的忘却【12】を防いだが，単一の透かしのみが対象【11】．",
-    "勾配などから重みの重要度を推定する研究（EWC【13】，SNIP【14】）があり，本研究で勾配に着目する着想の背景になる．",
-    "古川らはDNN分類モデルで多重透かしと世代管理を検討したが【15】，拡散モデルでは検証されていない．",
+    "透かしは攻撃で失われうる：内田方式の透かしは検出・上書きでき【@wang_attack】，少ないデータでの再学習でも透かしを除去できる【@refit】．再学習耐性が必要な理由．",
+    "Liらは性能に影響しない重みを探して埋め込み，再学習による破滅的忘却【@mccloskey】を防いだが，単一の透かしのみが対象【@li_piracy】．",
+    "勾配などから重みの重要度を推定する研究（EWC【@ewc】，SNIP【@snip】）があり，本研究で勾配に着目する着想の背景になる．",
+    "古川らはDNN分類モデルで多重透かしと世代管理を検討したが【@furukawa】，拡散モデルでは検証されていない．",
 )
 H2("2.4 従来方式の問題点")
 paras_(
@@ -119,28 +126,28 @@ paras_(
 H1("3. 基礎技術（7ページ）")
 H2("3.1 拡散モデル（DDPM）")
 paras_(
-    "拡散過程の説明と式（xₜ＝√ᾱₜx₀＋√(1−ᾱₜ)ε），線形スケジュール，T＝1000【1】．",
+    "拡散過程の説明と式（xₜ＝√ᾱₜx₀＋√(1−ᾱₜ)ε），線形スケジュール，T＝1000【@ddpm】．",
     "学習はノイズ（またはv）の予測であり，その損失を「本来の損失E₀」と定義する（式）．",
     "生成はノイズから少しずつ除去する．確率的なので同じクラスでも毎回違う画像になる．",
 )
 H2("3.2 ノイズスケジュールとzero terminal SNR")
 paras_(
-    "線形スケジュールでは最後の時刻にも元画像が√ᾱ_T＝0.0064倍残り，学習と生成で条件がずれる【16】．",
-    "対策のzero terminal SNR（最後の時刻で元画像を完全に消す）とv-prediction【17】，trailingの時刻の取り方．",
+    "線形スケジュールでは最後の時刻にも元画像が√ᾱ_T＝0.0064倍残り，学習と生成で条件がずれる【@lin】．",
+    "対策のzero terminal SNR（最後の時刻で元画像を完全に消す）とv-prediction【@progdist】，trailingの時刻の取り方．",
 )
 H2("3.3 高速なサンプリング（DPM-Solver++）")
 paras_(
-    "1000ステップの生成は遅いため，少ないステップで生成できるDPM-Solver++を使う【18】．本研究では25ステップ．",
+    "1000ステップの生成は遅いため，少ないステップで生成できるDPM-Solver++を使う【@dpmpp】．本研究では25ステップ．",
 )
 H2("3.4 U-Net")
 paras_(
-    "エンコーダ・デコーダ・スキップ接続の構造と各ブロックの中身（図3.1 本研究のU-Netの構成）【19】．",
-    "U-Netの選定理由：入出力が同じ大きさ，代表的な拡散モデルが採用，diffusersで構成を明示して再現できる【20】．",
+    "エンコーダ・デコーダ・スキップ接続の構造と各ブロックの中身（図3.1 本研究のU-Netの構成）【@unet】．",
+    "U-Netの選定理由：入出力が同じ大きさ，代表的な拡散モデルが採用，diffusersで構成を明示して再現できる【@diffusers】．",
 )
 H2("3.5 クラス条件付き生成とCFG")
 paras_(
     "クラスラベルを条件として与える生成と，CFGのためのnull label（学習時に10%で置き換え）．",
-    "CFGの式とガイダンススケールの意味（多様性とクラスらしさのトレードオフ）【21】．",
+    "CFGの式とガイダンススケールの意味（多様性とクラスらしさのトレードオフ）【@cfg】．",
 )
 H2("3.6 内田方式の電子透かし")
 paras_(
@@ -150,7 +157,7 @@ paras_(
 )
 H2("3.7 評価指標")
 paras_(
-    "FIDの定義と式．小さいほど良い．生成枚数と参照画像（学習に使わない画像を使う理由）で値が変わる【22】．",
+    "FIDの定義と式．小さいほど良い．生成枚数と参照画像（学習に使わない画像を使う理由）で値が変わる【@fid】．",
     "正解率（ビット一致率）の定義．世代ごとに1次・2次透かしの両方を測る．",
 )
 
@@ -194,8 +201,8 @@ paras_(
 )
 H2("5.2 用いるデータ")
 paras_(
-    "LSUN【23】のbedroomとcat．256×256にそろえ，学習では左右反転でデータを増やす．",
-    "catは約10万枚に文字入りミーム・人・犬・商品写真などが混ざるため，CLIP【24】で「猫の写真らしさ」の点数を付け，重複を除いて上位を選んだ．",
+    "LSUN【@lsun】のbedroomとcat．256×256にそろえ，学習では左右反転でデータを増やす．",
+    "catは約10万枚に文字入りミーム・人・犬・商品写真などが混ざるため，CLIP【@clip】で「猫の写真らしさ」の点数を付け，重複を除いて上位を選んだ．",
     "枚数：各クラス学習用1万枚，FIDの参照用（学習に使わない）5,000枚．bedroomの参照用は同じ配布元から学習用の続きを追加で取得，catの参照用は以前の学習に使った500枚を除いて選んだ．",
 )
 H2("5.3 ベースモデルの構築（透かしなし）")
@@ -261,34 +268,52 @@ H1("謝辞")
 add("本研究を進めるにあたってご指導いただいた酒澤茂之教授に厚く感謝申し上げます．【要確認：所属・文面】")
 
 H1("参考文献")
-refs = [
-    'J. Ho, A. Jain, P. Abbeel, "Denoising Diffusion Probabilistic Models", NeurIPS, 2020.',
-    'P. Dhariwal, A. Nichol, "Diffusion Models Beat GANs on Image Synthesis", NeurIPS, 2021.',
-    'R. Rombach, et al., "High-Resolution Image Synthesis with Latent Diffusion Models", CVPR, 2022.',
-    'Y. Uchida, Y. Nagai, S. Sakazawa, S. Satoh, "Embedding Watermarks into Deep Neural Networks", ACM ICMR, pp.269-277, 2017.',
-    'Y. Adi, et al., "Turning Your Weakness Into a Strength: Watermarking Deep Neural Networks by Backdooring", USENIX Security, 2018.',
-    'B. D. Rouhani, H. Chen, F. Koushanfar, "DeepSigns: An End-to-End Watermarking Framework for Ownership Protection of Deep Neural Networks", ASPLOS, 2019.',
-    'Y. Liu, et al., "Watermarking Diffusion Model", arXiv:2305.12502, 2023.',
-    'Z. Wang, et al., "SleeperMark: Towards Robust Watermark against Fine-Tuning Text-to-image Diffusion Models", CVPR, 2025.',
-    'P. Fernandez, et al., "The Stable Signature: Rooting Watermarks in Latent Diffusion Models", ICCV, 2023.',
-    'Y. Wen, et al., "Tree-Ring Watermarks: Fingerprints for Diffusion Images that are Invisible and Robust", NeurIPS, 2023.',
-    'H. Li, et al., "Piracy Resistant Watermarks for Deep Neural Networks", arXiv:1910.01226, 2019.',
-    'M. McCloskey, N. J. Cohen, "Catastrophic Interference in Connectionist Networks: The Sequential Learning Problem", Psychology of Learning and Motivation, vol.24, 1989.',
-    'J. Kirkpatrick, et al., "Overcoming Catastrophic Forgetting in Neural Networks", PNAS, vol.114, no.13, 2017.',
-    'N. Lee, T. Ajanthan, P. H. S. Torr, "SNIP: Single-shot Network Pruning based on Connection Sensitivity", ICLR, 2019.',
-    '古川 竜, 他, 「電子透かしを用いた深層ニューラルネットワークの世代管理に関する実験的評価」, 信学技報, vol.124, no.414, EMM2024-117, pp.1-3, 2025.【要確認：題目・著者】',
-    'S. Lin, B. Liu, J. Li, X. Yang, "Common Diffusion Noise Schedules and Sample Steps are Flawed", WACV, 2024.',
-    'T. Salimans, J. Ho, "Progressive Distillation for Fast Sampling of Diffusion Models", ICLR, 2022.',
-    'C. Lu, et al., "DPM-Solver++: Fast Solver for Guided Sampling of Diffusion Probabilistic Models", arXiv:2211.01095, 2022.',
-    'O. Ronneberger, P. Fischer, T. Brox, "U-Net: Convolutional Networks for Biomedical Image Segmentation", MICCAI, 2015.',
-    'Hugging Face, "Diffusers: UNet2DModel", https://huggingface.co/docs/diffusers/api/models/unet2d',
-    'J. Ho, T. Salimans, "Classifier-Free Diffusion Guidance", arXiv:2207.12598, 2022.',
-    'M. Heusel, et al., "GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium", NeurIPS, 2017.',
-    'F. Yu, et al., "LSUN: Construction of a Large-scale Image Dataset using Deep Learning with Humans in the Loop", arXiv:1506.03365, 2015.',
-    'A. Radford, et al., "Learning Transferable Visual Models From Natural Language Supervision", ICML, 2021.',
-]
-for r in refs:
-    p = add(r, "List Paragraph")
+REFS = {
+    'ddpm': 'J. Ho, A. Jain, P. Abbeel, "Denoising Diffusion Probabilistic Models", NeurIPS, 2020.',
+    'dhariwal': 'P. Dhariwal, A. Nichol, "Diffusion Models Beat GANs on Image Synthesis", NeurIPS, 2021.',
+    'ldm': 'R. Rombach, et al., "High-Resolution Image Synthesis with Latent Diffusion Models", CVPR, 2022.',
+    'uchida': 'Y. Uchida, Y. Nagai, S. Sakazawa, S. Satoh, "Embedding Watermarks into Deep Neural Networks", ACM ICMR, pp.269-277, 2017.',
+    'adi': 'Y. Adi, et al., "Turning Your Weakness Into a Strength: Watermarking Deep Neural Networks by Backdooring", USENIX Security, 2018.',
+    'deepsigns': 'B. D. Rouhani, H. Chen, F. Koushanfar, "DeepSigns: An End-to-End Watermarking Framework for Ownership Protection of Deep Neural Networks", ASPLOS, 2019.',
+    'liu': 'Y. Liu, et al., "Watermarking Diffusion Model", arXiv:2305.12502, 2023.',
+    'sleepermark': 'Z. Wang, et al., "SleeperMark: Towards Robust Watermark against Fine-Tuning Text-to-image Diffusion Models", CVPR, 2025.',
+    'stablesig': 'P. Fernandez, et al., "The Stable Signature: Rooting Watermarks in Latent Diffusion Models", ICCV, 2023.',
+    'treering': 'Y. Wen, et al., "Tree-Ring Watermarks: Fingerprints for Diffusion Images that are Invisible and Robust", NeurIPS, 2023.',
+    'li_piracy': 'H. Li, et al., "Piracy Resistant Watermarks for Deep Neural Networks", arXiv:1910.01226, 2019.',
+    'mccloskey': 'M. McCloskey, N. J. Cohen, "Catastrophic Interference in Connectionist Networks: The Sequential Learning Problem", Psychology of Learning and Motivation, vol.24, 1989.',
+    'ewc': 'J. Kirkpatrick, et al., "Overcoming Catastrophic Forgetting in Neural Networks", PNAS, vol.114, no.13, 2017.',
+    'snip': 'N. Lee, T. Ajanthan, P. H. S. Torr, "SNIP: Single-shot Network Pruning based on Connection Sensitivity", ICLR, 2019.',
+    'furukawa': '古川 竜, 他, 「電子透かしを用いた深層ニューラルネットワークの世代管理に関する実験的評価」, 信学技報, vol.124, no.414, EMM2024-117, pp.1-3, 2025.【要確認：題目・著者】',
+    'lin': 'S. Lin, B. Liu, J. Li, X. Yang, "Common Diffusion Noise Schedules and Sample Steps are Flawed", WACV, 2024.',
+    'progdist': 'T. Salimans, J. Ho, "Progressive Distillation for Fast Sampling of Diffusion Models", ICLR, 2022.',
+    'dpmpp': 'C. Lu, et al., "DPM-Solver++: Fast Solver for Guided Sampling of Diffusion Probabilistic Models", arXiv:2211.01095, 2022.',
+    'unet': 'O. Ronneberger, P. Fischer, T. Brox, "U-Net: Convolutional Networks for Biomedical Image Segmentation", MICCAI, 2015.',
+    'diffusers': 'Hugging Face, "Diffusers: UNet2DModel", https://huggingface.co/docs/diffusers/api/models/unet2d',
+    'cfg': 'J. Ho, T. Salimans, "Classifier-Free Diffusion Guidance", arXiv:2207.12598, 2022.',
+    'fid': 'M. Heusel, et al., "GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium", NeurIPS, 2017.',
+    'lsun': 'F. Yu, et al., "LSUN: Construction of a Large-scale Image Dataset using Deep Learning with Humans in the Loop", arXiv:1506.03365, 2015.',
+    'clip': 'A. Radford, et al., "Learning Transferable Visual Models From Natural Language Supervision", ICML, 2021.',
+    'dreambooth': 'N. Ruiz, Y. Li, V. Jampani, Y. Pritch, M. Rubinstein, K. Aberman, "DreamBooth: Fine Tuning Text-to-Image Diffusion Models for Subject-Driven Generation", CVPR, pp.22500-22510, 2023.',
+    'lora': 'E. J. Hu, et al., "LoRA: Low-Rank Adaptation of Large Language Models", ICLR, 2022.',
+    'boenisch': 'F. Boenisch, "A Systematic Review on Model Watermarking for Neural Networks", Frontiers in Big Data, vol.4, 729663, 2021.',
+    'li_survey': 'Y. Li, H. Wang, M. Barni, "A Survey of Deep Neural Network Watermarking Techniques", Neurocomputing, vol.461, pp.171-193, 2021.',
+    'refit': 'X. Chen, W. Wang, C. Bender, Y. Ding, R. Jia, B. Li, D. Song, "REFIT: A Unified Watermark Removal Framework for Deep Learning Systems with Limited Data", ACM AsiaCCS, pp.321-335, 2021.',
+    'wang_attack': 'T. Wang, F. Kerschbaum, "Attacks on Digital Watermarks for Deep Neural Networks", IEEE ICASSP, pp.2622-2626, 2019.',
+    'ong': 'D. S. Ong, C. S. Chan, K. W. Ng, L. Fan, Q. Yang, "Protecting Intellectual Property of Generative Adversarial Networks from Ambiguity Attacks", CVPR, pp.3630-3639, 2021.',
+    'wouaf': 'C. Kim, K. Min, M. Patel, S. Cheng, Y. Yang, "WOUAF: Weight Modulation for User Attribution and Fingerprinting in Text-to-Image Diffusion Models", CVPR, pp.8974-8983, 2024.',
+    'aqualora': 'W. Feng, et al., "AquaLoRA: Toward White-box Protection for Customized Stable Diffusion Models via Watermark LoRA", ICML, PMLR vol.235, pp.13423-13444, 2024.',
+    'gshading': 'Z. Yang, K. Zeng, K. Chen, H. Fang, W. Zhang, N. Yu, "Gaussian Shading: Provable Performance-Lossless Image Watermarking for Diffusion Models", CVPR, pp.12162-12171, 2024.',
+}
+# 本文で最初に出てきた順に番号を振る
+order = []
+for t in CITED:
+    for k in re.findall(r"@([a-z_]+)", t):
+        if k not in order:
+            order.append(k)
+unused = [k for k in REFS if k not in order]
+assert not unused, f"本文で引用していない文献: {unused}"
+for k in order:
+    p = add(REFS[k], "List Paragraph")
     if num_pr is not None:
         p._p.get_or_add_pPr().insert(0, copy.deepcopy(num_pr))
 
@@ -297,5 +322,10 @@ add("学習・透かし埋め込み・検出・画像選別（CLIP）のプロ�
 H1("概要")
 add("<ここまで書き上げた後，最後に書く．論文の先頭に置く．>")
 
+num = {k: i + 1 for i, k in enumerate(order)}
+for para in doc.paragraphs:
+    for r in para.runs:
+        if "@" in r.text:
+            r.text = re.sub(r"【@([a-z_]+)】", lambda m: f"【{num[m.group(1)]}】", r.text)
 doc.save(OUT)
 print("saved", OUT)
