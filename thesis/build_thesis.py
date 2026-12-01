@@ -179,7 +179,7 @@ center("A Multi-Watermarking Method for Diffusion Models", 13, before=10)
 center("using Gradient-Based Strided Parameter Selection", 13)
 center("【要確認：所属（大学・研究科・専攻）】", 12, before=150)
 center("【要確認：学籍番号】　中尾 匡芳", 13, before=10)
-center("指導教員　【要確認：坂澤 茂之 教授（職位）】", 12, before=10)
+center("指導教員　【要確認：酒澤 茂之 教授】", 12, before=10)
 center("【要確認：提出日】", 12, before=10)
 
 # ====================== 概要 ======================
@@ -482,7 +482,7 @@ BUL([
 
 # ====================== 謝辞・参考文献 ======================
 H1u("謝辞")
-P("【要確認：謝辞を記入】本研究を進めるにあたり，終始ご指導いただいた指導教員の坂澤茂之先生に深く感謝いたします．")
+P("【要確認：謝辞を記入】本研究を進めるにあたり，終始ご指導いただいた指導教員の酒澤茂之先生に深く感謝いたします．")
 H1u("参考文献")
 refs = [
     'J. Ho, A. Jain, and P. Abbeel, "Denoising Diffusion Probabilistic Models," in Advances in Neural Information Processing Systems (NeurIPS), vol. 33, 2020.',
