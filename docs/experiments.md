@@ -203,5 +203,11 @@
    - 注意: 選ばれた画像はアップの写真に寄るので、cat の多様性は元の LSUN cat より下がる。FID は論文の LSUN cat の値と比べられない。
    - 予約済み（tmux `catsel`）: zero-SNR の学習が終わったら、GPU で 10 万枚を選別 → zero-SNR の FID（普通のノイズ / 平均 0）。
      進み具合 `content/runs/queue_2026-12-01_progress.txt`。選別の結果は `content/cat_selection/`（一覧画像 `1_top.jpg` 〜 `7_duplicates.jpg`）。
+   - **12/1 の決定（ユーザー）:**
+     - cat の参照用からは今までの学習に使った 500 枚（`dataset/val_256/cat` ＝ `archive/0/0/000000〜000499`、画素まで一致を確認）を外す（commit `f21bf24`）。
+     - bedroom の参照用は Hugging Face（`pcuenq/lsun-bedrooms`）から学習用 1 万枚の続き（ストリームの 10000 番目以降）を 5000 枚追加ダウンロード
+       （`download_bedroom_ref.py`、出力 `dataset/fid_ref_5k/bedroom/`）。先頭 3 枚が `LSUN_origin/bedroom` と一致（差 0.02〜0.07）し、並び順が同じ＝学習用と重ならないことを確認。
+     - 1 次透かしの重み数 `wmark_m` を 18000 → **72000**（対象層 147,456 個の約半分。CIFAR-10 と比率をそろえる。commit `3bc3116`）。
+     - 透かし実験の 2 次学習は **1 次と別の LSUN の 2 クラス**で行う（クラスは未定。例 church_outdoor・dog）。
    - 元の計画のメモ（ユーザーが集める）: おすすめは 1 クラス 1 万枚（最低 5000 枚）。
    ⚠️ `build_fid_reference` は `fid_ref_lsun/` に画像があると作り直さない。データを増やしたら参照画像の作り方（学習に使わない画像を数千〜1 万枚）を直す。FID は今までの値と比べられなくなる。
