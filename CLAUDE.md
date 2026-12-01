@@ -53,9 +53,10 @@
 | `fid_test.py` | 古い FID テスト（TensorFlow 版）❓ たぶんもう使っていない。 |
 | `fid_stats_lsun_{bedroom,cat}.npz` | 計算済みの FID 統計量 ❓ 出どころ不明。コードでは使われていない。 |
 | `content/runs/<日付>/` | 出力: チェックポイント、loss グラフ、`samples/`、`training_log.txt`。 |
-| `archive/` | **LSUN cat 約 10 万枚**（256×256 png、9.5 GB、git 管理外）。`select_cats.py` で学習用を選ぶ。 |
+| `archive/` | **LSUN cat 約 10 万枚**（256×256 png、9.5 GB、git 管理外）。`select_images.py` で学習用を選ぶ。 |
 | `thesis/` | 修論。**正本は `段落設計_修論_LSUN.docx`**（`build_paragraph_design_lsun.py` で生成、引用は `【@キー】` で書くと出現順に番号が振られる）。CIFAR-10 版の段落設計と初稿は参考として残す。 |
-| `select_cats.py` | CLIP で `archive/` の猫画像に点数をつけ、学習用 1 万枚・FID 参照用 5000 枚を選ぶ（重複除去つき）。 |
+| `select_images.py` | CLIP で画像に点数をつけ、学習用 1 万枚・FID 参照用 5000 枚を選ぶ（重複除去つき）。`--class-name cat/dog/church_outdoor`。 |
+| `download_bedroom_ref.py` / `download_lsun_dog.py` / `download_lsun_church.py` | bedroom の参照用、dog（公式 zip の先頭 5 GB から切り出し）、church_outdoor（HF）のダウンロード。 |
 
 ## 4. 実行方法
 
