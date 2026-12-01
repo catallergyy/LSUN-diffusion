@@ -62,6 +62,8 @@ def parse_args():
     p.add_argument("--limit", type=int, default=0, help="先頭 N 枚だけ（動作確認用）")
     p.add_argument("--n-train", type=int, default=10000)
     p.add_argument("--n-ref", type=int, default=5000)
+    p.add_argument("--exclude-ref-glob", default="archive/0/0/000[0-4][0-9][0-9].png",
+                   help="FID 参照用に選ばない画像。デフォルトは今までの学習（dataset/val_256/cat）に使った 500 枚")
     p.add_argument("--dup-threshold", type=float, default=0.95, help="CLIP 特徴の cos 類似度がこれ以上なら重複")
     p.add_argument("--materialize", action="store_true", help="選んだ画像を dataset/ にコピーする")
     p.add_argument("--train-dir", default="dataset/train_10k/cat")
@@ -185,6 +187,9 @@ def main():
     order = np.argsort(-score)
     dup_of = find_duplicates(emb, order, args.dup_threshold, args.device)
 
+    # 今までのモデルが学習に使った画像は参照用にしない（新しい参照で測り直したとき FID が良く出すぎるのを防ぐ）
+    no_ref = set(glob.glob(args.exclude_ref_glob)) if args.exclude_ref_glob else set()
+    print(f"参照用から外す画像: {len(no_ref)} 枚 ({args.exclude_ref_glob})")
     split = np.array(["reject"] * len(paths), dtype=object)
     n_tr = n_ref = 0
     for i in order:
@@ -192,7 +197,7 @@ def main():
             split[i] = "duplicate"
         elif n_tr < args.n_train:
             split[i] = "train"; n_tr += 1
-        elif n_ref < args.n_ref:
+        elif n_ref < args.n_ref and paths[i] not in no_ref:
             split[i] = "ref"; n_ref += 1
 
     with open(rank_csv, "w", newline="", encoding="utf-8") as f:
