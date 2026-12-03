@@ -201,6 +201,25 @@
   - bedroom の学習用: `LSUN_origin/bedroom` の 1 万枚を 256×256 にして `dataset/train_10k/bedroom/`。
   - 学習コード（commit `a043613`）: 学習は `dataset/train_10k`、FID の参照は `dataset/fid_ref_5k`（学習に使わない各クラス 5000 枚）、生成時のノイズ平均は既定 0。
     **これ以降の FID は、参照画像が違うので以前の値（91.7 など）とは比べられない。**
+  - **選び直しの結果（QuickGELU、13:01〜14:08 JST）**:
+    | クラス | 元の枚数 | 学習用 | 参照用 | 落とした | 重複 |
+    |---|---|---|---|---|---|
+    | cat | 99,998 | 10,000 | 5,000 | 76,941 | 8,057 |
+    | dog | 176,540 | 10,000 | 5,000 | 154,392 | 7,148 |
+    | church_outdoor | 40,000 | 10,000 | 5,000 | 24,076 | 924 |
+    - cat は前回より姿勢・場面がばらけ、顔のアップへの偏りが減った。dog はほぼすべて犬がはっきり写った写真。
+    - church は 4 万枚しか候補がないので、ストック写真の透かし（shutterstock）入りが 5% ほど残る。
+  - 書き出し先: 1 次学習 `dataset/train_10k/{bedroom,cat}`・`dataset/fid_ref_5k/{bedroom,cat}`、
+    2 次学習 `dataset/train_10k_2nd/{church_outdoor,dog}`・`dataset/fid_ref_5k_2nd/{church_outdoor,dog}`（1 次学習の DatasetFolder に混ざらないよう別フォルダ）。
+    cat の学習用と参照用の重なり 0、今までの 500 枚は参照用に 0 枚。
+
+## 2026-12-03: λ=0 の学習（新データ、透かしなしの基準）
+
+- 14:17 JST 開始、tmux `lambda0`、ログ `content/runs/lambda0_2026-12-03.log`。
+  `python3 LSUNtrain.py --epochs 30 --batch-size 16 --cfg 5.0 --sample-steps 25 --save-every 1 --sample-every 1 --fid-samples 2000 --wandb --save-dir content/runs/2026-12-03_lambda0`
+- 2 万枚、1,250 ステップ/エポック、2.05 秒/ステップ（約 43 分/エポック）。終了見込み 12/4 11:45 JST（学習）＋ 最後の FID 2000 枚（約 2.5 時間）≈ **12/4 14:30 JST**。
+- 毎エポックのチェックポイントを残す（1 つ約 2 GB、計 60 GB。ディスクの空きは 3.2 TB）。5 エポックごとの FID は学習後に `eval_fid.py` で測る（学習中に測ると 1 回 1 時間以上かかるため）。
+- 1 エポック目の勾配の大きさを保存する変更は、返事を待たずに始めたので入っていない。
 - **dog**: 公式 dog.zip（155.6 GB）の先頭 5 GB を 8 本並行で取得（約 24 MB/s）し、WebP を切り出して 256×256 に。**176,540 枚**（壊れていた 8 枚を除く）。`LSUN_origin/dog_256/`
 - **church_outdoor**: Hugging Face `tglcourse/lsun_church_train` の先頭 **40,000 枚**。`LSUN_origin/church_256/`
 - **bedroom の参照用**: 5,000 枚（前述）。`dataset/fid_ref_5k/bedroom/`
