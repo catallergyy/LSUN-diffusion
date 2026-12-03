@@ -240,7 +240,11 @@ def generate_samples_with_cfg(model, scheduler, device, num_samples_per_class=4,
     return all_samples
 
 
-FID_REF_DIR = "./fid_ref_lsun"
+# FID の参照画像（12/3 から）: 学習に使わない画像（各クラス 5000 枚、select_images.py・download_bedroom_ref.py で用意）。
+# 以前は学習データそのもの（./fid_ref_lsun、1000 枚）だったので、以前の FID とは比べられない。
+FID_REF_SRC = "./dataset/fid_ref_5k"   # <class>/ ごとのフォルダ
+FID_REF_DIR = "./fid_ref_5k_flat"      # pytorch-fid 用にフラットにコピーしたもの
+TRAIN_DIR = "./dataset/train_10k"      # 学習用（各クラス 1 万枚）
 
 def limit_gpu_memory(max_gb):
     """
@@ -258,7 +262,7 @@ def limit_gpu_memory(max_gb):
     print(f"GPU memory limit: {max_gb:.0f} GiB / {total_gb:.1f} GiB ({fraction:.0%})")
 
 
-def build_fid_reference(data_dir, ref_dir=FID_REF_DIR):
+def build_fid_reference(data_dir=FID_REF_SRC, ref_dir=FID_REF_DIR):
     """data_dir/<class>/ の画像を全クラス分 ref_dir にフラットにコピー（pytorch-fidはサブフォルダを読まないため）"""
     if os.path.exists(ref_dir) and len(os.listdir(ref_dir)) > 0:
         print(f"FID reference images already exist in {ref_dir} ({len(os.listdir(ref_dir))} images)")
@@ -274,7 +278,7 @@ def build_fid_reference(data_dir, ref_dir=FID_REF_DIR):
     print(f"Saved {len(os.listdir(ref_dir))} FID reference images to {ref_dir}")
 
 
-def load_data(batch_size=64, data_dir="./dataset/val_256", hflip=True):
+def load_data(batch_size=64, data_dir=TRAIN_DIR, hflip=True):
     """
     LSUNデータセット（bedroom と cat の2クラス）をロードする
     
@@ -310,9 +314,7 @@ def load_data(batch_size=64, data_dir="./dataset/val_256", hflip=True):
     print(f"  Total samples: {len(dataset)}")
     print(f"  Horizontal flip: {hflip}")
     
-    # FID計算用の参照画像フォルダ（bedroom と cat の両クラスを全て含める）
-    # 旧版は先頭100枚(=全部bedroom)だけだったので、生成画像(半分cat)と比較できていなかった
-    build_fid_reference(data_dir, FID_REF_DIR)
+    # FID の参照画像は学習データではなく、別に用意した FID_REF_SRC から作る（build_fid_reference）
     
     # DataLoaderの作成
     train_loader = DataLoader(

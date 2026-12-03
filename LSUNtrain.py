@@ -49,6 +49,9 @@ def parse_args():
     p.add_argument("--sample-every", type=int, default=25, help="N epochごとにサンプル画像を保存")
     p.add_argument("--sample-steps", type=int, default=50, help="DPM-Solver++ のステップ数")
     p.add_argument("--fid-samples", type=int, default=2000, help="最終FIDの生成枚数 (0でFIDなし)")
+    p.add_argument("--noise-mean-scale", type=float, default=0.0,
+                   help="生成の最初のノイズの色ごとの平均を何倍にするか。0.0=平均0（FID 118.9→91.7 になった土台の設定）、1.0=普通")
+    p.add_argument("--data-dir", default=LSUNfunc.TRAIN_DIR, help="学習用画像（<class>/ ごとのフォルダ）")
     p.add_argument("--save-dir", default=None, help="default: ./content/runs/<日付>")
     p.add_argument("--resume", default=None, help="checkpoint_latest.pt などから再開")
     # wandb（ブラウザで loss・サンプル画像・GPU使用率を確認するため）
@@ -78,6 +81,7 @@ def save_samples(model, scheduler, device, args, null_label, path):
     samples = LSUNfunc.generate_samples_with_cfg(
         model, scheduler, device, num_samples_per_class=8,
         guidance_scale=args.cfg, null_label=null_label, num_inference_steps=args.sample_steps,
+        noise_mean_scale=args.noise_mean_scale,
     )
     grid = torchvision.utils.make_grid(torch.stack(samples).cpu(), nrow=8, normalize=True, value_range=(-1, 1))
     torchvision.utils.save_image(grid, path)
@@ -134,7 +138,8 @@ def main():
     print("LSUN Diffusion Model Training (cat & bedroom)")
     print(f"  save_dir={save_dir}  epochs={num_epochs}  arch={args.arch}  lambda_={LSUNembedding.lambda_}  SORT={SORT}")
     # データとモデルの準備
-    train_loader = LSUNfunc.load_data(batch_size=args.batch_size, hflip=not args.no_hflip)
+    train_loader = LSUNfunc.load_data(batch_size=args.batch_size, data_dir=args.data_dir, hflip=not args.no_hflip)
+    LSUNfunc.build_fid_reference()
     LSUNfunc.verify_data_normalization(train_loader)
 
     model, loss_fn, optimizer, scheduler = LSUNfunc.create_model(lr, arch=args.arch, zero_snr=args.zero_snr)
@@ -373,6 +378,7 @@ def main():
             null_label=null_label,
             num_samples=args.fid_samples,
             num_inference_steps=args.sample_steps,
+            noise_mean_scale=args.noise_mean_scale,
         )
 
     # 記録したいファイル名
@@ -391,6 +397,8 @@ bf16 autocast: {use_amp}
 H-flip       : {not args.no_hflip}
 GPU mem limit: {args.max_mem_gb} GiB
 CFG scale    : {guidance_scale}
+Noise mean   : {args.noise_mean_scale}  (生成の最初のノイズの平均の倍率)
+Data dir     : {args.data_dir}  /  FID ref: {LSUNfunc.FID_REF_SRC}
 EMA decay    : {args.ema_decay}
 SORT         : {SORT}
 Watermark M  : {LSUNembedding.wmark_m} (weights)
@@ -403,7 +411,7 @@ number of parameters : {num_weights}
 Training time: {hours:02d}h {minutes:02d}m {seconds:02d}s
 
 [Results]
-FID          :{fid_score}  (EMA weights, {args.fid_samples} samples, DPM-Solver++ {args.sample_steps} steps)
+FID          :{fid_score}  (EMA weights, {args.fid_samples} samples, DPM-Solver++ {args.sample_steps} steps, noise mean {args.noise_mean_scale})
 IS           :{inception_score}
 保存場所      :{save_dir}
 [Model File]

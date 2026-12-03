@@ -21,10 +21,9 @@ def main():
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--steps", type=int, default=50, help="DPM-Solver++ sampling steps")
     parser.add_argument("--cfg", type=float, default=3.0)
-    parser.add_argument("--noise-mean-scale", type=float, default=1.0,
+    parser.add_argument("--noise-mean-scale", type=float, default=0.0,
                         help="最初のノイズの色ごとの平均を何倍にするか（1.0=普通、0.0=平均0）。色の偏り対策")
     parser.add_argument("--null-label", type=int, default=2)
-    parser.add_argument("--data-dir", default="./dataset/val_256")
     parser.add_argument("--arch", default=None, help="v1 / v2 (default: read from checkpoint, old checkpoints = v1)")
     parser.add_argument("--no-ema", action="store_true", help="EMA重みがあっても通常の重みを使う")
     parser.add_argument("--max-mem-gb", type=float, default=80,
@@ -43,7 +42,7 @@ def main():
     print(f"Using {'EMA' if use_ema else 'raw'} weights")
     model.to(device)
 
-    LSUNfunc.build_fid_reference(args.data_dir, LSUNfunc.FID_REF_DIR)
+    LSUNfunc.build_fid_reference()  # 学習に使わない参照画像（dataset/fid_ref_5k）
 
     out_dir = args.out_dir or os.path.join(os.path.dirname(args.ckpt), time.strftime("eval_%Y%m%d_%H%M%S"))
     os.makedirs(out_dir, exist_ok=True)
