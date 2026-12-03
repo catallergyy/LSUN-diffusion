@@ -6,7 +6,7 @@ LSUN の画像（cat: archive/ の約 10 万枚、dog・church_outdoor: LSUN_ori
   1. 全画像を CLIP で特徴量にする（embeddings.npz に保存。2 回目からは再利用）
   2. 「そのクラスの写真」らしさから、「文字入りミーム・人・犬・商品写真…」らしさを引いた点数をつける
   3. ほぼ同じ画像（重複）を落とす
-  4. 点数の高い順に、学習用 --n-train 枚、その次の FID 参照用 --n-ref 枚を選ぶ
+  4. 重複を除いた上位 --n-train + --n-ref 枚を、ランダムに学習用と FID 参照用に分ける（参照用を学習用と同じ分布にするため）
   5. 人がざっと確認するための一覧画像（上位・境界付近・落とした画像）を作る
 
 画像のコピーはしない（リストだけ作る）。確認してから --materialize で dataset/ に書き出す。
@@ -95,7 +95,9 @@ def parse_args():
     p.add_argument("--n-ref", type=int, default=5000)
     p.add_argument("--exclude-ref-glob", default=None,
                    help="FID 参照用に選ばない画像。デフォルトはクラスごとの設定（cat は今までの学習に使った 500 枚）")
-    p.add_argument("--dup-threshold", type=float, default=0.95, help="CLIP 特徴の cos 類似度がこれ以上なら重複")
+    p.add_argument("--dup-threshold", type=float, default=0.97,
+                   help="CLIP 特徴の cos 類似度がこれ以上なら重複。0.95 だと別の猫の似た顔のアップまで落ちたので 0.97（12/3）")
+    p.add_argument("--seed", type=int, default=0, help="学習用と参照用をランダムに分けるときの乱数")
     p.add_argument("--materialize", action="store_true", help="選んだ画像を dataset/ にコピーする")
     p.add_argument("--train-dir", default=None, help="デフォルト dataset/train_10k/<class>")
     p.add_argument("--ref-dir", default=None, help="デフォルト dataset/fid_ref_5k/<class>")
@@ -229,15 +231,19 @@ def main():
     # 今までのモデルが学習に使った画像は参照用にしない（新しい参照で測り直したとき FID が良く出すぎるのを防ぐ）
     no_ref = set(glob.glob(args.exclude_ref_glob)) if args.exclude_ref_glob else set()
     print(f"参照用から外す画像: {len(no_ref)} 枚 ({args.exclude_ref_glob})")
+    # 重複を除いた上位 n_train + n_ref 枚を、ランダムに学習用と参照用に分ける。
+    # 点数順に上から学習用・その次を参照用にすると、参照用が学習用より質の低い集まりになり、FID が正しく測れない（12/3 に変更）
     split = np.array(["reject"] * len(paths), dtype=object)
-    n_tr = n_ref = 0
-    for i in order:
-        if dup_of[i] != -1:
-            split[i] = "duplicate"
-        elif n_tr < args.n_train:
-            split[i] = "train"; n_tr += 1
-        elif n_ref < args.n_ref and paths[i] not in no_ref:
-            split[i] = "ref"; n_ref += 1
+    split[dup_of != -1] = "duplicate"
+    pool = [i for i in order if dup_of[i] == -1][:args.n_train + args.n_ref]
+    forced = [i for i in pool if paths[i] in no_ref]   # 参照用にできない画像は学習用に入れる
+    free = np.random.default_rng(args.seed).permutation([i for i in pool if paths[i] not in no_ref])
+    assert len(forced) <= args.n_train, "参照用から外す画像が多すぎる"
+    n_free_train = args.n_train - len(forced)
+    for i in forced + list(free[:n_free_train]):
+        split[i] = "train"
+    for i in free[n_free_train:]:
+        split[i] = "ref"
 
     with open(rank_csv, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -248,13 +254,11 @@ def main():
 
     # 確認用の一覧画像
     ranked = [paths[i] for i in order if split[i] != "duplicate"]
-    sel = [paths[i] for i in order if split[i] in ("train", "ref")]
-    last_ref = len(sel)
     sheets = {
         "1_top.jpg": ranked[:256],
         "2_train_random.jpg": [paths[i] for i in np.random.default_rng(0).permutation(np.where(split == "train")[0])[:256]],
         "3_train_last.jpg": [paths[i] for i in order if split[i] == "train"][-256:],
-        "4_ref_last.jpg": sel[max(0, last_ref - 256):last_ref],
+        "4_ref_random.jpg": [paths[i] for i in np.random.default_rng(1).permutation(np.where(split == "ref")[0])[:256]],
         "5_rejected_first.jpg": [paths[i] for i in order if split[i] == "reject"][:256],
         "6_bottom.jpg": ranked[-256:],
         "7_duplicates.jpg": [p for i in order if split[i] == "duplicate" for p in (paths[i], paths[dup_of[i]])][:256],
