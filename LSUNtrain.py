@@ -32,7 +32,15 @@ def parse_args():
     p.add_argument("--zero-snr", action="store_true",
                    help="最後の時刻で元画像が完全に消えるスケジュール + v-prediction（色の偏り対策）")
     p.add_argument("--sort", action="store_true",
-                   help="透かし位置: 指定なし=勾配が小さい重み (SORT=False), 指定あり=勾配が大きい重み (SORT=True)")
+                   help="（古い指定）--select がないとき: 指定なし=bottom、指定あり=top")
+    p.add_argument("--select", choices=["top", "bottom", "strided"], default=None,
+                   help="GGWE の 1 次透かしの重みの選び方（1 エポック目の |勾配| の大きい順で、上位 m / 下位 m / 1 つおき m 個）")
+    p.add_argument("--lambda", dest="lambda_", type=float, default=LSUNembedding.lambda_,
+                   help="透かしの強さ λ（loss = 通常の loss + λ × BCE）。既定 0 = 透かしなし")
+    p.add_argument("--init-from", default=None,
+                   help="別の学習の 1 エポック目のチェックポイント（grad_order 入り）から始める。1 エポック目を共有して、透かしの位置・λ だけを変えて比べるため")
+    p.add_argument("--stop-after", type=int, default=0,
+                   help="N エポックで止める（λ の短い試し用。学習率の予定は --epochs のまま）。0 なら最後まで")
     # CFG
     p.add_argument("--cfg", type=float, default=3.0, help="guidance scale (評価・サンプル生成時)")
     p.add_argument("--cfg-dropout", type=float, default=0.1)
@@ -97,7 +105,17 @@ def main():
     LSUNfunc.limit_gpu_memory(args.max_mem_gb)
     now = datetime.datetime.now().strftime("%Y-%m-%d")
 
+    LSUNembedding.lambda_ = args.lambda_
+    args.select = args.select or ("top" if args.sort else "bottom")
     resume_state = torch.load(args.resume, map_location="cpu") if args.resume else None
+    init_state = torch.load(args.init_from, map_location="cpu") if args.init_from else None
+    if init_state is not None:
+        if resume_state is not None:
+            raise ValueError("--resume と --init-from は同時に使えない")
+        if init_state.get("grad_order") is None or init_state["epoch"] != 0:
+            raise ValueError("--init-from には 1 エポック目のチェックポイント（grad_order 入り）を指定する")
+        args.arch = init_state["arch"]
+        args.zero_snr = init_state.get("zero_snr", False)
     if resume_state is not None:
         save_dir = args.save_dir or os.path.dirname(args.resume)
         args.arch = resume_state["arch"]
@@ -126,7 +144,7 @@ def main():
 
     num_epochs = args.epochs
     lr = args.lr
-    SORT = args.sort
+    SORT = args.select  # 表示・ログ用
     # CFG
     guidance_scale = args.cfg
     null_label = 2
@@ -162,6 +180,8 @@ def main():
     start_epoch = 0
     accumulated_grad = {}
     top_indices = None
+    grad_order = None  # 1 エポック目の |勾配| の大きい順の並び（--init-from で共有する）
+    wm_history = {"acc_raw": [], "acc_ema": [], "bce_raw": [], "bce_ema": []}
     total_loss_history, normal_loss_history, w_loss_history = [], [], []
     best_loss = float("inf")
     current_steps = 0
@@ -179,7 +199,25 @@ def main():
         w_loss_history = resume_state["w_loss_history"]
         best_loss = resume_state["best_loss"]
         current_steps = resume_state["steps"]
+        grad_order = resume_state.get("grad_order")
+        wm_history = resume_state.get("wm_history", wm_history)
         print(f"Resumed from {args.resume} (next epoch: {start_epoch + 1})")
+
+    if init_state is not None:
+        # 1 エポック目（λ=0 ＋ 勾配の蓄積）を共有し、ここから透かしの位置を選び直す
+        model.load_state_dict(init_state["model_state_dict"])
+        ema_model.load_state_dict(init_state["ema_state_dict"])
+        optimizer.load_state_dict(init_state["optimizer_state_dict"])
+        lr_scheduler.load_state_dict(init_state["lr_scheduler_state_dict"])
+        start_epoch = 1
+        grad_order = init_state["grad_order"]
+        top_indices = LSUNembedding.select_indices(grad_order, args.select, LSUNembedding.wmark_m).to(device)
+        total_loss_history = init_state["total_loss_history"]
+        normal_loss_history = init_state["normal_loss_history"]
+        w_loss_history = init_state["w_loss_history"]
+        best_loss = init_state["best_loss"]
+        current_steps = init_state["steps"]
+        print(f"Initialized from epoch 1 of {args.init_from}: select={args.select}, m={len(top_indices)}")
 
     def checkpoint(epoch):
         return {
@@ -191,6 +229,10 @@ def main():
             "optimizer_state_dict": optimizer.state_dict(),
             "lr_scheduler_state_dict": lr_scheduler.state_dict(),
             "watermark_indices": top_indices.cpu() if top_indices is not None else None,
+            "grad_order": grad_order.cpu() if grad_order is not None else None,
+            "select": args.select,
+            "lambda_": LSUNembedding.lambda_,
+            "wm_history": wm_history,
             "secret_key": key.cpu(),
             "target_layer_name": layer_path,
             "total_loss_history": total_loss_history,
@@ -247,7 +289,8 @@ def main():
                     #=========透かし埋め込みlossの計算======================
                     selected_weights = target_layer.weight.view(-1)[top_indices].view(1, -1)
                     extracted_wmark = torch.sigmoid(torch.matmul(selected_weights, key))
-                    wmark_loss = LSUNembedding.lambda_ * bce_loss(extracted_wmark, wmark)
+                    wmark_bce = bce_loss(extracted_wmark, wmark)
+                    wmark_loss = LSUNembedding.lambda_ * wmark_bce
                     total_loss = normal_loss + wmark_loss
                     epoch_wmark_loss += wmark_loss.item()
                 else:
@@ -286,12 +329,11 @@ def main():
         # 透かし埋め込み位置の決定（最初のepochの後に1回だけ）
         if top_indices is None:
             flat_grad = accumulated_grad["weight"].flatten()
-            # SORT=False: 昇順 = 勾配が小さい重み / SORT=True: 降順 = 勾配が大きい重み
-            sorted_vals, sorted_indices = torch.sort(flat_grad, descending=SORT)
             if num_weights < LSUNembedding.wmark_m:
                 raise ValueError(f"層のパラメータ数({num_weights})が wmark_m({LSUNembedding.wmark_m}) より少ない")
-            # 上位 wmark_m 個（連続）を選択
-            top_indices = sorted_indices[:LSUNembedding.wmark_m].to(device)
+            # |勾配| の大きい順の並びを残し（--init-from で共有）、--select の方法で m 個選ぶ
+            grad_order = torch.argsort(flat_grad, descending=True).cpu()
+            top_indices = LSUNembedding.select_indices(grad_order, args.select, LSUNembedding.wmark_m).to(device)
             accumulated_grad = {}
             print("weights was selected for watermarking")
             # モデルの重みと一緒に、透かし情報も1つのファイルにパッキングする
@@ -303,6 +345,18 @@ def main():
                 "secret_key": key.cpu(),                 # 秘密鍵
                 "target_layer_name": layer_path,
             }, f"{save_dir}/watermarked_model.pth")
+
+        # 1 次透かしの正解率と BCE（λ を掛ける前）。生の重みと EMA 重みの両方
+        if top_indices is not None:
+            ema_layer = ema_model.get_submodule(layer_path)
+            acc_raw, bce_raw = LSUNembedding.watermark_stats(target_layer, top_indices, key, wmark)
+            acc_ema, bce_ema = LSUNembedding.watermark_stats(ema_layer, top_indices, key, wmark)
+            for k, v in (("acc_raw", acc_raw), ("acc_ema", acc_ema), ("bce_raw", bce_raw), ("bce_ema", bce_ema)):
+                wm_history[k].append((epoch + 1, v))
+            print(f"  Watermark ({args.select}, λ={LSUNembedding.lambda_}): acc raw {acc_raw:.4%} / EMA {acc_ema:.4%}, "
+                  f"BCE raw {bce_raw:.3e} / EMA {bce_ema:.3e}")
+            wandb_log({"wm/acc_raw": acc_raw, "wm/acc_ema": acc_ema, "wm/bce_raw": bce_raw, "wm/bce_ema": bce_ema,
+                       "epoch": epoch + 1}, current_steps)
 
         # エポック統計
         avg_epoch_loss = epoch_loss / len(train_loader)
@@ -334,7 +388,7 @@ def main():
 
         # 再開用チェックポイント（毎epoch上書き）と N epochごとの保存
         torch.save(checkpoint(epoch), f"{save_dir}/checkpoint_latest.pt")
-        if (epoch + 1) % args.save_every == 0:
+        if (epoch + 1) % args.save_every == 0 or epoch == 0:  # 1 エポック目は --init-from 用に必ず残す
             torch.save(checkpoint(epoch), f"{save_dir}/checkpoint_ep{epoch+1:04d}.pt")
             print(f"  ✓ Checkpoint saved (epoch {epoch+1})")
 
@@ -346,6 +400,10 @@ def main():
             if wandb_run is not None:
                 wandb_log({"samples": wandb.Image(path, caption=f"epoch {epoch+1} (上: bedroom, 下: cat, CFG {args.cfg})"),
                            "epoch": epoch + 1}, current_steps)
+
+        if args.stop_after and epoch + 1 >= args.stop_after:
+            print(f"--stop-after {args.stop_after}: ここで止める")
+            break
 
     # ========== 学習完了 ==========
     total_training_time = time.time() - trainingstart_time
@@ -400,7 +458,8 @@ CFG scale    : {guidance_scale}
 Noise mean   : {args.noise_mean_scale}  (生成の最初のノイズの平均の倍率)
 Data dir     : {args.data_dir}  /  FID ref: {LSUNfunc.FID_REF_SRC}
 EMA decay    : {args.ema_decay}
-SORT         : {SORT}
+Select       : {args.select}  (init-from: {args.init_from})
+Watermark acc: raw {wm_history["acc_raw"][-1] if wm_history["acc_raw"] else None} / EMA {wm_history["acc_ema"][-1] if wm_history["acc_ema"] else None}  ((epoch, 正解率))
 Watermark M  : {LSUNembedding.wmark_m} (weights)
 Watermark Dim: {LSUNembedding.wmark_dim}
 Lambda       : {LSUNembedding.lambda_}
