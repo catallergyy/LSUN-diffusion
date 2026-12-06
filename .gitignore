@@ -10,4 +10,4 @@ original_images_lsun/
 __pycache__/
 wandb/
 fid_ref_lsun/
-fid_ref_5k_flat/
+*_flat/

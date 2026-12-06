@@ -39,6 +39,10 @@ def parse_args():
                    help="透かしの強さ λ（loss = 通常の loss + λ × BCE）。既定 0 = 透かしなし")
     p.add_argument("--init-from", default=None,
                    help="別の学習の 1 エポック目のチェックポイント（grad_order 入り）から始める。1 エポック目を共有して、透かしの位置・λ だけを変えて比べるため")
+    p.add_argument("--finetune-from", default=None,
+                   help="2 次学習: 1 次学習のチェックポイント（公開される EMA 重み）から始め、同じ層の 1 次透かし以外の重みすべてに"
+                        "2 次透かしを入れる。1 次透かしは守らず、正解率と BCE を記録するだけ。--data-dir・--fid-ref-src も 2 次用にする")
+    p.add_argument("--fid-ref-src", default=LSUNfunc.FID_REF_SRC, help="FID の参照画像（<class>/ ごとのフォルダ、学習に使わない画像）")
     p.add_argument("--stop-after", type=int, default=0,
                    help="N エポックで止める（λ の短い試し用。学習率の予定は --epochs のまま）。0 なら最後まで")
     # CFG
@@ -157,7 +161,11 @@ def main():
     print(f"  save_dir={save_dir}  epochs={num_epochs}  arch={args.arch}  lambda_={LSUNembedding.lambda_}  SORT={SORT}")
     # データとモデルの準備
     train_loader = LSUNfunc.load_data(batch_size=args.batch_size, data_dir=args.data_dir, hflip=not args.no_hflip)
-    LSUNfunc.build_fid_reference()
+    class_names = train_loader.dataset.classes  # 1 次: bedroom, cat / 2 次: church_outdoor, dog
+    # FID 参照画像をフラットにしたフォルダ（既定のものは今までと同じ名前）
+    fid_ref_dir = (LSUNfunc.FID_REF_DIR if os.path.normpath(args.fid_ref_src) == os.path.normpath(LSUNfunc.FID_REF_SRC)
+                   else f"./{os.path.basename(os.path.normpath(args.fid_ref_src))}_flat")
+    LSUNfunc.build_fid_reference(args.fid_ref_src, fid_ref_dir)
     LSUNfunc.verify_data_normalization(train_loader)
 
     model, loss_fn, optimizer, scheduler = LSUNfunc.create_model(lr, arch=args.arch, zero_snr=args.zero_snr)
@@ -219,6 +227,42 @@ def main():
         current_steps = init_state["steps"]
         print(f"Initialized from epoch 1 of {args.init_from}: select={args.select}, m={len(top_indices)}")
 
+    # ===== 2 次学習（--finetune-from）=====
+    # key / wmark / top_indices を 2 次透かしのものに置き換える（学習ループはそのまま 2 次透かしを埋め込む）。
+    # 1 次透かしは key1 / wmark1 / idx1 で、正解率と BCE を記録するだけ
+    finetune_from = args.finetune_from or (resume_state.get("finetune_from") if resume_state is not None else None)
+    key1 = wmark1 = idx1 = None
+    if finetune_from:
+        if init_state is not None:
+            raise ValueError("--init-from と --finetune-from は同時に使えない")
+        key1, wmark1 = key, wmark  # 1 次学習と同じ seed で作ったもの
+        if resume_state is None:
+            ft = torch.load(finetune_from, map_location="cpu")
+            # 公開・生成・FID に使うのは EMA 重みなので、2 次学習は EMA 重みから始める（生の重みと EMA の両方をそれで初期化）
+            w = ft["ema_state_dict"] if ft.get("ema_state_dict") is not None else ft["model_state_dict"]
+            model.load_state_dict(w)
+            ema_model.load_state_dict(w)
+            idx1 = ft["watermark_indices"]
+            if ft.get("secret_key") is not None and not torch.equal(ft["secret_key"][:4].to(device), key1[:4]):
+                raise ValueError("1 次学習の鍵が今の設定（w_key_seed, wmark_m）と違う")
+            del ft, w
+        else:
+            idx1 = resume_state["watermark_indices_1st"]
+        idx1 = idx1.to(device)
+        mask = torch.ones(num_weights, dtype=torch.bool, device=device)
+        mask[idx1] = False
+        top_indices = mask.nonzero().flatten()  # 2 次透かし: 同じ層の 1 次透かし以外のすべて
+        key = LSUNembedding.generate_secret_key(len(top_indices), LSUNembedding.wmark_dim, LSUNembedding.w_key_seed_2nd, device).to(device)
+        wmark = LSUNembedding.generate_watermark_pattern(LSUNembedding.wmark_dim, LSUNembedding.wmark_seed_2nd, device).to(device)
+        for k in ("acc1_raw", "acc1_ema", "bce1_raw", "bce1_ema"):
+            wm_history.setdefault(k, [])
+        if resume_state is None:
+            a1, b1 = LSUNembedding.watermark_stats(target_layer, idx1, key1, wmark1)
+            wm_history["acc1_raw"].append((0, a1)); wm_history["bce1_raw"].append((0, b1))
+            wm_history["acc1_ema"].append((0, a1)); wm_history["bce1_ema"].append((0, b1))
+            print(f"  1st watermark before 2nd training: acc {a1:.4%}, BCE {b1:.3e}")
+        print(f"Fine-tune from {finetune_from}: 1st m={len(idx1)}, 2nd m={len(top_indices)} (of {num_weights}), classes={class_names}")
+
     def checkpoint(epoch):
         return {
             "epoch": epoch,
@@ -231,6 +275,8 @@ def main():
             "watermark_indices": top_indices.cpu() if top_indices is not None else None,
             "grad_order": grad_order.cpu() if grad_order is not None else None,
             "select": args.select,
+            "finetune_from": finetune_from,
+            "watermark_indices_1st": idx1.cpu() if idx1 is not None else None,
             "lambda_": LSUNembedding.lambda_,
             "wm_history": wm_history,
             "secret_key": key.cpu(),
@@ -357,6 +403,14 @@ def main():
                   f"BCE raw {bce_raw:.3e} / EMA {bce_ema:.3e}")
             wandb_log({"wm/acc_raw": acc_raw, "wm/acc_ema": acc_ema, "wm/bce_raw": bce_raw, "wm/bce_ema": bce_ema,
                        "epoch": epoch + 1}, current_steps)
+            if idx1 is not None:  # 2 次学習: 上は 2 次透かし。1 次透かしがどれだけ残っているか
+                a1r, b1r = LSUNembedding.watermark_stats(target_layer, idx1, key1, wmark1)
+                a1e, b1e = LSUNembedding.watermark_stats(ema_layer, idx1, key1, wmark1)
+                for k, v in (("acc1_raw", a1r), ("acc1_ema", a1e), ("bce1_raw", b1r), ("bce1_ema", b1e)):
+                    wm_history[k].append((epoch + 1, v))
+                print(f"  1st watermark: acc raw {a1r:.4%} / EMA {a1e:.4%}, BCE raw {b1r:.3e} / EMA {b1e:.3e}")
+                wandb_log({"wm1/acc_raw": a1r, "wm1/acc_ema": a1e, "wm1/bce_raw": b1r, "wm1/bce_ema": b1e,
+                           "epoch": epoch + 1}, current_steps)
 
         # エポック統計
         avg_epoch_loss = epoch_loss / len(train_loader)
@@ -398,7 +452,7 @@ def main():
             save_samples(ema_model, scheduler, device, args, null_label, path)
             print(f"  ✓ Samples saved to {path}")
             if wandb_run is not None:
-                wandb_log({"samples": wandb.Image(path, caption=f"epoch {epoch+1} (上: bedroom, 下: cat, CFG {args.cfg})"),
+                wandb_log({"samples": wandb.Image(path, caption=f"epoch {epoch+1} (上: {class_names[0]}, 下: {class_names[1]}, CFG {args.cfg})"),
                            "epoch": epoch + 1}, current_steps)
 
         if args.stop_after and epoch + 1 >= args.stop_after:
@@ -431,12 +485,13 @@ def main():
             scheduler=scheduler,
             device=device,
             save_dir=save_dir,
-            original_folder_path=LSUNfunc.FID_REF_DIR,
+            original_folder_path=fid_ref_dir,
             guidance_scale=guidance_scale,
             null_label=null_label,
             num_samples=args.fid_samples,
             num_inference_steps=args.sample_steps,
             noise_mean_scale=args.noise_mean_scale,
+            class_names=class_names,
         )
 
     # 記録したいファイル名
@@ -456,7 +511,8 @@ H-flip       : {not args.no_hflip}
 GPU mem limit: {args.max_mem_gb} GiB
 CFG scale    : {guidance_scale}
 Noise mean   : {args.noise_mean_scale}  (生成の最初のノイズの平均の倍率)
-Data dir     : {args.data_dir}  /  FID ref: {LSUNfunc.FID_REF_SRC}
+Data dir     : {args.data_dir}  /  FID ref: {args.fid_ref_src}
+Finetune from: {finetune_from}  (2 次学習なら上の Watermark は 2 次透かし。1 次: {wm_history.get("acc1_ema", [None])[-1] if wm_history.get("acc1_ema") else None})
 EMA decay    : {args.ema_decay}
 Select       : {args.select}  (init-from: {args.init_from})
 Watermark acc: raw {wm_history["acc_raw"][-1] if wm_history["acc_raw"] else None} / EMA {wm_history["acc_ema"][-1] if wm_history["acc_ema"] else None}  ((epoch, 正解率))

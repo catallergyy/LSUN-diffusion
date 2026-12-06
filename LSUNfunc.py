@@ -351,7 +351,7 @@ def verify_data_normalization(train_loader):
 #pytorch_fidを使用したfid関数ISは無視,FIDの計算とテスト生成を合体
 def evaluate_and_calculate_fid(model, scheduler, device, save_dir, original_folder_path, guidance_scale, null_label,
                                num_samples=2000, gen_batch_size=16, num_inference_steps=50,
-                               noise_mean_scale=1.0):
+                               noise_mean_scale=1.0, class_names=("bedroom", "cat")):
     print("\n" + "="*60)
     print("Final Generation & FID Calculation (pytorch-fid)")
     print("="*60)
@@ -411,7 +411,7 @@ def evaluate_and_calculate_fid(model, scheduler, device, save_dir, original_fold
     # --- 1. 最終チェック用サンプルの保存（クラス別フォルダへ） ---
     final_gen_path = f"{save_dir}/raw_generate_final_check"
     for class_id, imgs in class_samples.items():
-        class_name = "bedroom" if class_id == 0 else "cat"
+        class_name = class_names[class_id]
         class_save_path = f"{final_gen_path}/class_{class_id}_{class_name}"
         os.makedirs(class_save_path, exist_ok=True)
         
