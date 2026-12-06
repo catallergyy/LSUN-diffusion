@@ -294,3 +294,13 @@
   2. Bottom: `--init-from 2026-12-04_top_lam0.01/checkpoint_ep0001.pt`、`content/runs/2026-12-06_bottom_lam0.01`。終了見込み 12/8 10:00 ごろ。
   3. Strided: 同じ 1 エポック目から、`content/runs/2026-12-06_strided_lam0.01`。終了見込み 12/9 09:00 ごろ。
 - 共通: `--epochs 30 --batch-size 16 --cfg 5.0 --sample-steps 25 --save-every 5 --sample-every 1 --fid-samples 2000 --lambda 0.01`。2.04 秒/ステップ。
+
+### 12/6 15:00 JST: 2 次学習のコード（commit `bebe7c4`）と順番の変更
+
+- `--finetune-from <1 次学習の最終チェックポイント>`: EMA 重みから始め、同じ層の 1 次透かし以外の 75,456 個すべてに 2 次透かし（seed `*_2nd`）。
+  1 次透かしは守らず、正解率・BCE を学習前と毎エポック記録（wandb `wm1/*`）。データ `dataset/train_10k_2nd`、FID 参照 `dataset/fid_ref_5k_2nd`。
+- val_256 で確認: 1 次の `--init-from`（Bottom）は今までどおり、2 次は 1st m=72000 / 2nd m=75456、学習前の 1 次透かし 100%、再開も OK。
+- 2 次学習: 15 エポック、最後の FID は **1000 枚**（ユーザー OK。時間を約 5 時間短くするため）。
+- **順番を変更**（tmux `main`、進み具合 `content/runs/queue_2026-12-06_main.txt`）: 1 次 Top（実行中）→ 2 次 Top → 1 次 Bottom → 2 次 Bottom → 1 次 Strided → 2 次 Strided → 2 次 透かしなし（λ=0 のモデルから）。
+  Top の 2 次学習の 1 エポック目（12/7 13:00 ごろ）で、1 次透かしが残るかが分かる。消えるなら λ=0.1 に切り替える余地がある。
+- 終了見込み（JST）: 1 次 Top 12/7 11:00 → 2 次 Top 12/7 23:00 → 1 次 Bottom 12/8 22:00 → 2 次 Bottom 12/9 10:00 → 1 次 Strided 12/10 09:00 → 2 次 Strided 12/10 21:00 → 2 次 なし **12/11 09:00**。
