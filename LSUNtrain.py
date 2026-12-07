@@ -176,7 +176,9 @@ def main():
         optimizer, num_warmup_steps=args.warmup_steps, num_training_steps=num_epochs * len(train_loader))
     # EMA重み（重みの移動平均）: 生成画像がより綺麗・安定になる。生成・FIDにはこちらを使う
     ema_model = copy.deepcopy(model).eval().requires_grad_(False)
-    bce_loss = torch.nn.BCELoss()
+    # σ と BCE をまとめて計算する（数式は σ → BCELoss と同じ）。分けて計算すると、WX が約 17 を超えたビットは
+    # float32 で σ が 1.0 ちょうどになり、勾配 σ(1−σ) が 0 になって、間違ったまま直せない（12/7、2 次学習で 1 ビット発生）
+    bce_loss = torch.nn.BCEWithLogitsLoss()
     #============ 透かし埋め込み層 =============
     layer_path = LSUNfunc.watermark_layer_path(model)  # 最後のup blockの最後のconv2（v1: up_blocks.3, v2: up_blocks.5）
     #=========================================
@@ -334,8 +336,8 @@ def main():
                 if embed_wmark:
                     #=========透かし埋め込みlossの計算======================
                     selected_weights = target_layer.weight.view(-1)[top_indices].view(1, -1)
-                    extracted_wmark = torch.sigmoid(torch.matmul(selected_weights, key))
-                    wmark_bce = bce_loss(extracted_wmark, wmark)
+                    wmark_logits = torch.matmul(selected_weights, key)  # σ を掛ける前の WX
+                    wmark_bce = bce_loss(wmark_logits, wmark)
                     wmark_loss = LSUNembedding.lambda_ * wmark_bce
                     total_loss = normal_loss + wmark_loss
                     epoch_wmark_loss += wmark_loss.item()

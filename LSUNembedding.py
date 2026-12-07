@@ -34,9 +34,9 @@ def select_indices(grad_order, method, m):
 def watermark_stats(layer, indices, key, wmark):
     """層の重みから透かしを取り出し、(ビットの正解率, λ を掛ける前の BCE) を返す。σ(WX) を 0.5 で切ってビットにする"""
     w = layer.weight.detach().float().view(-1)[indices].view(1, -1)
-    p = torch.sigmoid(w @ key)
-    acc = ((p > 0.5).float() == wmark).float().mean().item()
-    bce = torch.nn.functional.binary_cross_entropy(p, wmark).item()
+    z = w @ key
+    acc = ((torch.sigmoid(z) > 0.5).float() == wmark).float().mean().item()
+    bce = torch.nn.functional.binary_cross_entropy_with_logits(z, wmark).item()  # 学習の loss と同じ計算
     return acc, bce
 
 
